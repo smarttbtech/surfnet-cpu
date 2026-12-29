@@ -23,13 +23,60 @@ def read_mask(path, expected):
           "Input mask differs from run")
 
 
-def stats(values):
+def stats(values, scale=VOXEL_UM):
     if not values.size:
         return dict(count=0, median=None, p95=None, maximum=None)
-    um = values * VOXEL_UM
-    check(np.isfinite(um).all(), "Nonfinite measurement")
-    median, p95 = np.quantile(um, [0.5, 0.95], method="linear")
-    return dict(count=int(um.size), median=float(median), p95=float(p95), maximum=float(um.max()))
+    scaled = values * scale
+    check(np.isfinite(scaled).all(), "Nonfinite measurement")
+    median, p95 = np.quantile(scaled, [0.5, 0.95], method="linear")
+    return dict(count=int(scaled.size), median=float(median), p95=float(p95),
+                maximum=float(scaled.max()))
+
+
+def cell_stats(draft, corrected, valid, solve):
+    """Measure worst triangle changes per complete cell, considering both diagonals."""
+    def corners(a):
+        return a[:-1, :-1], a[:-1, 1:], a[1:, 1:], a[1:, :-1]
+
+    use = np.logical_and.reduce(corners(valid)) & np.logical_or.reduce(corners(solve))
+    n = int(use.sum())
+    area_change = np.zeros(n)
+    turn = np.full(n, -1.0)
+    bad_before = np.zeros(n, dtype=bool)
+    bad_after = np.zeros(n, dtype=bool)
+    tested = 0
+
+    def triangles(points):
+        # A corner and its two cyclic neighbors form one of the four triangles.
+        q = [a[use] for a in corners(points)]
+        for i, origin in enumerate(q):
+            a = q[(i+1) % 4] - origin
+            b = q[i-1] - origin
+            normal = np.cross(a, b)
+            size = np.linalg.norm(normal, axis=1)
+            longest_sq = np.maximum.reduce([np.sum(v*v, axis=1) for v in (a, b, b-a)])
+            check(np.isfinite(size).all() and np.isfinite(longest_sq).all(), "Invalid triangle")
+            bad = size <= 1e-12 * np.maximum(1., longest_sq)
+            yield normal, size, bad
+
+    for before, after in zip(triangles(draft), triangles(corrected), strict=True):
+        u, s, flat = before
+        v, t, collapsed = after
+        bad_before |= flat
+        bad_after |= collapsed
+        area_change = np.maximum(area_change, np.abs(t-s) / 2)
+        ok = ~(flat | collapsed)
+        tested += int(ok.sum())
+        # Unit normals keep the angle calculation independent of triangle scale.
+        x, y = u[ok] / s[ok, None], v[ok] / t[ok, None]
+        angle = np.arctan2(np.linalg.norm(np.cross(x, y), axis=1), (x*y).sum(axis=1))
+        turn[ok] = np.maximum(turn[ok], np.degrees(angle))
+
+    return dict(count=n, draft_degenerate_cells=int(bad_before.sum()),
+                result_degenerate_cells=int(bad_after.sum()),
+                normal_pairs_tested=tested, turn_over_90_cells=int((turn > 90).sum()),
+                max_abs_triangle_area_change_um2=stats(area_change, VOXEL_UM**2),
+                max_normal_turn_deg=stats(turn[turn >= 0], 1.0))
 
 
 def measure(data, run):
@@ -70,6 +117,7 @@ def measure(data, run):
         internal.append(change[~crossing])
     return dict(measure="geometry change only", voxel_um=VOXEL_UM,
                 anchors_unchanged=int(known.sum()),
+                target_cells=cell_stats(draft, corrected, valid, solve),
                 target_displacement_um=stats(shift),
                 anchor_target_abs_length_change_um=stats(np.concatenate(boundary)),
                 target_target_abs_length_change_um=stats(np.concatenate(internal)))

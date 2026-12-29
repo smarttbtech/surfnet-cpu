@@ -92,6 +92,63 @@ class Geometry(unittest.TestCase):
         self.assertAlmostEqual(stats["median"], 9.362)
         self.assertAlmostEqual(stats["p95"], 2.8*9.362)
 
+    def test_two_diagonals_and_hole(self):
+        # The bottom right point crosses only the top-right to bottom-left diagonal.
+        self.s[:, 2] = False
+        self.p[:, 2] = -1
+        self.q = self.p.copy()
+        self.q[1, 1, :2] = [11, 21]
+        self.save()
+        out = json.loads(self.cli().stdout)["target_cells"]
+        self.assertEqual(out["count"], 1)
+        self.assertEqual(out["normal_pairs_tested"], 4)
+        self.assertEqual(out["turn_over_90_cells"], 1)
+        self.assertEqual(out["max_normal_turn_deg"]["maximum"], 180.)
+        self.assertAlmostEqual(out["max_abs_triangle_area_change_um2"]["median"], 10*9.362**2)
+
+    def test_degenerate_triangles(self):
+        p = self.p[:, :2]
+        q = p.copy()
+        q[1, 1, :2] = [12.5, 22.5]
+        for offset in (0., 1e-13):
+            q[1, 1, 2] = 30 + offset
+            out = geometry.cell_stats(p, q, (self.k | self.s)[:, :2], self.s[:, :2])
+            self.assertEqual(out["draft_degenerate_cells"], 0)
+            self.assertEqual(out["result_degenerate_cells"], 1)
+            self.assertEqual(out["normal_pairs_tested"], 3)
+            self.assertEqual(out["max_normal_turn_deg"]["count"], 1)
+            self.assertAlmostEqual(out["max_abs_triangle_area_change_um2"]["maximum"],
+                                   12.5*9.362**2)
+        out = geometry.cell_stats(np.ones_like(self.p), self.p, self.k | self.s, self.s)
+        self.assertEqual(out["draft_degenerate_cells"], 2)
+        self.assertEqual(out["result_degenerate_cells"], 0)
+        self.assertEqual(out["normal_pairs_tested"], 0)
+        self.assertEqual(out["max_normal_turn_deg"],
+                         dict(count=0, median=None, p95=None, maximum=None))
+        self.assertEqual(out["max_abs_triangle_area_change_um2"]["count"], 2)
+
+    def test_quarter_turn_and_fixed_cells(self):
+        self.k, self.s = self.p[..., 0] < 20, self.p[..., 0] == 20
+        self.q = self.p.copy()
+        self.q[self.s, 0] -= 5
+        self.q[self.s, 2] += 5
+        self.save()
+        out = geometry.measure(self.root, self.run)["target_cells"]
+        self.assertEqual(out["count"], 1)
+        self.assertEqual(out["max_abs_triangle_area_change_um2"]["maximum"], 0.)
+        self.assertEqual(out["max_normal_turn_deg"]["maximum"], 90.)
+        self.assertEqual(out["turn_over_90_cells"], 0)
+
+    def test_no_complete_cell(self):
+        # Neither neighboring cell is complete when they share a missing corner.
+        valid = self.k | self.s
+        valid[1, 1] = False
+        out = geometry.cell_stats(self.p, self.q, valid, self.s & valid)
+        self.assertEqual(out["count"], 0)
+        self.assertEqual(out["normal_pairs_tested"], 0)
+        for key in ("max_abs_triangle_area_change_um2", "max_normal_turn_deg"):
+            self.assertEqual(out[key], dict(count=0, median=None, p95=None, maximum=None))
+
     def test_rehashed_moved_anchor(self):
         self.q[0, 0, 0] += 1
         self.save()

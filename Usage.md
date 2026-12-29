@@ -106,10 +106,16 @@ python -B geometry.py --data "$CASE" --run ../result-compact
 
 The check compares the draft and masks to the saved fingerprints, verifies the saved arrays and decoded output TIFFs, and requires exact agreement at every anchor before and after float32 export. A failed check exits with a nonzero status and no summary. These consistency checks cannot authenticate a run. They assume the 9.362 µm voxel pitch required by `correct.py` and skip metadata, CT and weights.
 
-The JSON output gives counts, medians, linearly interpolated 95th percentiles and maxima in µm. Measurements use the unrounded `raw_xyz` map and the original draft at identical grid indices.
+The JSON output gives counts, medians, linearly interpolated 95th percentiles and maxima. Distances are in µm. Measurements use the unrounded `raw_xyz` map and the original draft at identical grid indices.
 
 - Target displacement is the straight-line 3D distance moved at each solve point, including zeros.
 - Edge change is the absolute difference between the two 3D edge lengths. Each horizontal or vertical pair of valid neighbors counts once. Edges crossing from anchors to targets are separate from edges within the target region. Empty groups have count zero and null statistics.
+
+The `target_cells` section checks local distortion. Each complete 2 × 2 cell with at least one target counts once. A missing corner excludes the whole cell. Splitting along each diagonal in turn gives four triangles so the check can catch a change visible under only one split.
+
+- `max_abs_triangle_area_change_um2` summarizes the largest absolute triangle area change per cell, in µm². This is a local maximum, not the change in total surface area.
+- `max_normal_turn_deg` summarizes the largest angle per cell between corresponding draft and output triangle normals, in degrees. The same corner ordering is used in each pair. A cell contributes if at least one pair can be compared. `normal_pairs_tested` counts usable pairs and `turn_over_90_cells` counts cells where at least one angle exceeds 90°. A large angle can reflect rotation of an intact patch. This check cannot prove or rule out folds or self-intersections.
+- A triangle is treated as degenerate if twice its area in voxel units is at most 10⁻¹² times the larger of one and its longest squared edge length. Such triangles still contribute to area change. Their normals are excluded. The two degeneracy counters each count affected cells once and can overlap.
 
 A group of targets can move together while preserving all its internal edge lengths. Inspect large boundary changes against the CT. Neither small nor large changes establish reconstruction accuracy. The command writes only aggregate JSON to standard output. Review even aggregate values before sharing.
 
