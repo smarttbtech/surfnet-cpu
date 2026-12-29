@@ -42,6 +42,19 @@ The script uses the adjacent `correct.py` and `compare.py`. Use `--repo DIR` to 
 - After all timed launches and exact comparisons, the runner uses the first baseline to check for errors shared by every run. It recomputes the fingerprints of the known, solve and valid masks and of all three numerical outputs. It checks the decoded TIFFs against the raw XYZ grid at float32 precision. The correction command remains responsible for reading the original draft, checkpoint and CT chunks. The harness does not independently reread those inputs.
 - A failed command, inconsistency or comparison error stops the series with a nonzero exit code. No verified summary is written. Check the local logs and rerun into a new directory after diagnosing the cause. The comparison tests numerical agreement. It cannot verify the ground truth of the surface.
 
+## Check a new summary without a scan
+
+After the first example above, run these commands from the repository root with Python 3.12. They use only the standard library. The second runs the checker tests on generated series and the two published comparisons.
+
+```bash
+python3 -B benchmarks/validate_pair.py --summary ../pair-reference-fast/summary.json
+python3 -B tests/summary.py
+```
+
+The [checker](benchmarks/validate_pair.py) reads only the selected JSON file. It accepts all four modes in distinct pairs, either starting order and any positive pair count. It checks the schema 1 fields, reported verification flag, thread count, alternating order, balance flag and per-run measurements. It recomputes timing sums, median peak worker RSS and all timing ratios. An odd count produces an imbalance notice. A malformed or inconsistent summary exits with a nonzero status.
+
+A successful check establishes internal consistency. It cannot authenticate the recorded measurements or confirm that the original outputs matched. The default command without `--summary` also checks the fingerprints of the two published series. A positional filename selects a copy of one of those published series.
+
 ## Read and share the results
 
 `summary.json` contains mode names, thread count, run order, verification status, numerical measurements and aggregates. The outer `pairs` array follows pair order. Each inner array follows execution order. The summary omits paths, identifiers, weights, CT addresses, hashes, masks, coordinates and input metadata. Review it before sharing.

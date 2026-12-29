@@ -1,7 +1,7 @@
-"""Recompute the two published paired comparisons using only Python's standard library.
+"""Check the two published comparisons or a fresh paired.py summary using the standard library.
 
 From the repository root, run python3 benchmarks/validate_pair.py
-Add --self-test to run negative checks in memory. An optional path selects one of the recorded JSON files.
+Published mode checks pinned observations. Use --summary FILE to check a new run instead.
 """
 import argparse
 from copy import deepcopy
@@ -11,16 +11,19 @@ import math
 from pathlib import Path
 from statistics import median
 
-MODES = ("reference", "sparse")
+ALLOWED = ("reference", "fast", "compact", "sparse")
+HEADER = {"schema", "verified", "threads", "baseline", "candidate", "balanced_order",
+          "pairs", "totals", "baseline_over_candidate"}
+FIELDS = {"mode", "wall_s", "solver_s", "cpu_s", "peak_rss_kib"}
 # Only the observations, independent of JSON whitespace and aggregate values.
 # Thread count, first mode and fingerprints belong to each separate run series.
 CASES = {
     "1d862325113ece2484113253aaf99a688e7a67949765e22a4ddb61e0dbbc9117":
-        ("PHerc. 139 W057 T0", 5, "reference"),
+        ("PHerc. 139 W057 T0", 5, "reference", "w057-sparse.json"),
     "9d3bb6d8cf014b667adb6acf92cacc8f433332f1710dc6b9b659357c9c99bd2d":
-        ("PHerc. 211 small extension", 4, "sparse"),
+        ("PHerc. 211 small extension", 4, "sparse", "211-small.json"),
 }
-FILES = ("w057-sparse.json", "211-small.json")
+FILES = tuple(entry[-1] for entry in CASES.values())
 
 
 def require(condition, label):
@@ -28,46 +31,79 @@ def require(condition, label):
         raise ValueError(f"Check failed for {label}")
 
 
+def unique_object(items):
+    result = dict(items)
+    require(len(items) == len(result), "duplicate JSON key")
+    return result
+
+
+def keys(obj, names, label):
+    require(type(obj) is dict and obj.keys() == set(names), label)
+
+
 def positive(value):
     return type(value) in (float, int) and math.isfinite(value) and value > 0
 
 
 def match(record, expected, label):
-    require(set(record) == set(expected), label)
+    keys(record, expected, label)
     for k, v in expected.items():
         require(positive(record[k]) and math.isclose(record[k], v, rel_tol=1e-12), f"{label} {k}")
 
 
-def validate(doc):
+def validate(doc, *, published=True, expected_file=None):
+    keys(doc, HEADER, "summary fields")
     require(type(doc["schema"]) is int and doc["schema"] == 1, "summary schema")
-    require(doc["verified"] is True and doc["balanced_order"] is True, "reported flags")
-    require((doc["baseline"], doc["candidate"]) == MODES, "comparison modes")
+    require(doc["verified"] is True, "verified flag")
+    threads = doc["threads"]
+    require(type(threads) is int and 1 <= threads <= 16, "thread count")
+    a, b = doc["baseline"], doc["candidate"]
+    require(a in ALLOWED and b in ALLOWED and a != b, "comparison modes")
     pairs = doc["pairs"]
-    require(len(pairs) == 2, "two pairs")
-    first = tuple(r["mode"] for r in pairs[0])
-    require(first in (MODES, MODES[::-1]), "initial order")
+    require(type(pairs) is list and pairs, "one or more pairs")
+    balanced = len(pairs) % 2 == 0
+    require(doc["balanced_order"] is balanced, "order balance")
     lines = []
-    for i, (pair, order) in enumerate(zip(pairs, (first, first[::-1])), 1):
-        require(tuple(row["mode"] for row in pair) == order, f"pair {i} order")
+    order = None
+    for i, pair in enumerate(pairs, 1):
+        require(type(pair) is list and len(pair) == 2, f"pair {i} length")
         for r in pair:
-            require(all(positive(r[k]) for k in ("wall_s", "solver_s", "cpu_s"))
+            keys(r, FIELDS, f"pair {i} fields")
+        modes = tuple(row["mode"] for row in pair)
+        if i == 1:
+            require(modes in ((a, b), (b, a)), "initial order")
+        else:
+            require(modes == order, f"pair {i} order")
+        order = modes[::-1]
+        for r in pair:
+            require(positive(r["wall_s"]) and positive(r["solver_s"])
                     and r["solver_s"] <= r["wall_s"], f"pair {i} times")
+            # getrusage may round a short CPU interval down to zero.
+            cpu = r["cpu_s"]
+            require(type(cpu) in (float, int) and math.isfinite(cpu) and cpu >= 0, f"pair {i} CPU")
             require(type(r["peak_rss_kib"]) is int and r["peak_rss_kib"] > 0, f"pair {i} RSS")
-            lines.append(f"Pair {i}  {r['mode']:9s}  wall {r['wall_s']:6.3f} s  "
-                         f"solver {r['solver_s']:6.3f} s  CPU {r['cpu_s']:7.3f} s  "
-                         f"peak {r['peak_rss_kib']:,} KiB")
-    encoded = json.dumps(pairs, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-    key = hashlib.sha256(encoded).hexdigest()
-    require(key in CASES, "published observations")
-    case, threads, initial = CASES[key]
-    require(type(doc["threads"]) is int and doc["threads"] == threads, "thread count")
-    require(first[0] == initial, "first mode")
-    lines.insert(0, f"{case} arithmetic checked. {threads} threads, two pairs, one patch.")
+            if published:
+                lines.append(f"Pair {i}  {r['mode']:9s}  wall {r['wall_s']:6.3f} s  "
+                             f"solver {r['solver_s']:6.3f} s  CPU {cpu:7.3f} s  "
+                             f"peak {r['peak_rss_kib']:,} KiB")
+    if published:
+        require((a, b) == ("reference", "sparse") and len(pairs) == 2, "published setup")
+        encoded = json.dumps(pairs, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        key = hashlib.sha256(encoded).hexdigest()
+        require(key in CASES, "published observations")
+        case, count, initial, filename = CASES[key]
+        require(expected_file in (None, filename), "published file identity")
+        require(threads == count and pairs[0][0]["mode"] == initial, "published setup")
+        lines.insert(0, f"{case} arithmetic checked. {threads} threads, two pairs, one patch.")
+    else:
+        lines.append(f"Summary arithmetic checked. Threads {threads}. Pairs {len(pairs)}.")
+        if not balanced:
+            lines.append("Unbalanced starting order. Use an even pair count to balance both orders.")
     indexed = [{r["mode"]: r for r in pair} for pair in pairs]
-    # Compare like modes even though the second pair ran in reverse order.
-    runs = {m: [pair[m] for pair in indexed] for m in MODES}
+    # Group by mode because execution order alternates.
+    runs = {m: [pair[m] for pair in indexed] for m in (a, b)}
     totals = {}
-    require(set(doc["totals"]) == set(MODES), "totals")
+    keys(doc["totals"], (a, b), "totals")
     for mode, rows in runs.items():
         t = dict(sum_wall_s=math.fsum(r["wall_s"] for r in rows),
                  sum_solver_s=math.fsum(r["solver_s"] for r in rows),
@@ -75,20 +111,19 @@ def validate(doc):
         match(doc["totals"][mode], t, mode)
         totals[mode] = t
     ratios = doc["baseline_over_candidate"]
-    require(set(ratios) == {"wall_s", "solver_s"}, "timing ratios")
-    a, b = MODES
-    lines.append("Totals and speedups, reference / sparse")
+    keys(ratios, ("wall_s", "solver_s"), "timing ratios")
+    lines.append(f"Totals and ratios, {a} / {b}")
     for k, label in (("wall_s", "Wall"), ("solver_s", "Solver")):
-        x, y = (totals[m]["sum_" + k] for m in MODES)
+        x, y = (totals[m]["sum_" + k] for m in (a, b))
         p = [pair[a][k] / pair[b][k] for pair in indexed]
         match(ratios[k], dict(ratio_of_sums=x/y, median_pair_ratio=median(p),
                               min_pair_ratio=min(p), max_pair_ratio=max(p)), k)
         lines.append(f"{label:6s}  {x:.3f} s / {y:.3f} s = {x/y:.3f}x  "
-                     f"(pairs {p[0]:.3f}x, {p[1]:.3f}x, median {median(p):.3f}x)")
-    x, y = (math.fsum(r["cpu_s"] for r in runs[m]) for m in MODES)
+                     f"(range {min(p):.3f}x to {max(p):.3f}x, median {median(p):.3f}x)")
+    x, y = (math.fsum(r["cpu_s"] for r in runs[m]) for m in (a, b))
     lines.append(f"Summed CPU time         {x:.3f} vs {y:.3f} s")
-    x, y = (totals[m]["median_peak_rss_kib"] for m in MODES)
-    lines.append(f"Median worker peak RSS  {x:,.0f} vs {y:,.0f} KiB ({100*(1-y/x):.2f}% lower)")
+    x, y = (totals[m]["median_peak_rss_kib"] for m in (a, b))
+    lines.append(f"Median worker peak RSS  {x:,} vs {y:,} KiB (candidate change {100*(y/x-1):+.2f}%)")
     return lines
 
 
@@ -119,21 +154,31 @@ def self_test(doc):
 
 
 if __name__ == "__main__":
-    cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("file", nargs="?", type=Path)
-    cli.add_argument("--self-test", action="store_true")
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    cli.add_argument("file", nargs="?", type=Path, help="copy of one published JSON file")
+    cli.add_argument("--self-test", action="store_true", help="test the two published cases or a copy")
+    cli.add_argument("--summary", type=Path, help="check the arithmetic of a new schema 1 summary")
     args = cli.parse_args()
+    if args.summary and (args.file or args.self_test):
+        cli.error("--summary cannot be combined with a published file or --self-test")
     try:
-        paths = [args.file] if args.file else [Path(__file__).with_name(k) for k in FILES]
+        selected = args.summary or args.file
+        paths = [selected] if selected else [Path(__file__).with_name(k) for k in FILES]
         for path in paths:
-            document = json.loads(path.read_text(encoding="utf-8"))
-            lines = validate(document)
+            document = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+            lines = validate(document, published=args.summary is None,
+                             expected_file=None if selected else path.name)
             print(*lines, sep="\n")
             if args.self_test:
                 self_test(document)
-    except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+    except OSError:
+        cli.exit(1, "Validation failed. Could not read the selected file.\n")
+    except (ValueError, TypeError, OverflowError, RecursionError) as exc:
         cli.exit(1, f"Validation failed. {exc}\n")
-    print("Compare modes within each case. The patch sizes and thread counts differ.")
+    if args.summary:
+        print("Arithmetic only. The reported verification flag and measurements are unauthenticated.")
+    else:
+        print("Compare modes within each case. The patch sizes and thread counts differ.")
+        print("Shared host, potentially warm caches. The modes differ in several optimizations.")
     print("CPU time sums worker threads. Worker RSS excludes compiler processes.")
-    print("Shared host, potentially warm caches. The modes differ in several optimizations.")
-    print("This checks the published numbers. It cannot verify the clock, CT outputs or surface quality.")
+    print("This check cannot verify the clock, CT outputs or surface quality.")

@@ -77,7 +77,7 @@ We also timed the released CLI with the [paired runner](Paired.md) on two patche
 | [PHerc. 139 · W057 T0](benchmarks/w057-sparse.json) | 1,600 | 5 | 136.58 s | 51.53 s | 2.65× | −12.87% |
 | [PHerc. 211 · small extension](benchmarks/211-small.json) | 400 | 4 | 96.19 s | 54.66 s | 1.76× | −11.74% |
 
-The first case reuses a location from the six-patch study. The small extension is an additional location with 232 targeted re-solves. Different grid sizes, thread counts and solver paths make the ratios specific to each row. Both tests compare the full reference and sparse modes, including the CT and packing changes. Worker RSS excludes compiler processes. The [standalone checker](benchmarks/validate_pair.py) recomputes both comparisons.
+The first case reuses a location from the six-patch study. The small extension is an additional location with 232 targeted re-solves. Different grid sizes, thread counts and solver paths make the ratios specific to each row. Both tests compare the full reference and sparse modes, including the CT and packing changes. Worker RSS excludes compiler processes. The [standalone checker](benchmarks/validate_pair.py) recomputes both comparisons. To check a new [paired run](Paired.md) with the standard library, use `python3 -B benchmarks/validate_pair.py --summary path/to/summary.json`. This checks the arithmetic and run order. It cannot authenticate the original observations.
 
 See the [measurement notes](benchmarks/README.md) for definitions and caveats. The releases retain the C++ kernels measured in these comparisons. Bitwise agreement on these inputs does not establish accuracy on new surfaces, general speedups, or readable text.
 
