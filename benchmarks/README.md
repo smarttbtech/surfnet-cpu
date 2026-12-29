@@ -31,6 +31,14 @@ This tests compatibility on a different input geometry. The large retained count
 
 ## Alternating reference and sparse processes
 
+Run this command from the repository root with Python 3.12. It uses only the standard library.
+
+```bash
+python3 -B benchmarks/validate_pair.py --self-test
+```
+
+The [independent checker](validate_pair.py) validates the four recorded observations, recomputes all aggregates and rejects six deliberately inconsistent copies in memory. It checks the arithmetic in this published example. To measure your own data or check actual arrays and surfaces, use the [paired runner](../Paired.md) instead.
+
 The [paired runner](../Paired.md) measured two pairs on W057 T0 using the released CLI. The [machine-readable summary](w057-sparse.json) preserves the order and full precision. The modes ran sequentially, with one fresh process per correction. Both compared equal within each pair. The two reference runs also matched across pairs. All four runs used the same 37 CT blocks.
 
 | Pair and order | Reference wall time | Sparse wall time | Reference / sparse |

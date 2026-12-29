@@ -20,6 +20,7 @@ python -m pip install -r requirements.txt
 export PYTHONPATH="$(cd ../surfnet-upstream && pwd)"
 python -B -m tests
 python -B benchmarks/report.py
+python -B benchmarks/validate_pair.py --self-test
 ```
 
 The first command after setup compares the native operators with their PyTorch counterparts. The second recomputes the published timing and memory summaries from the CSV files using the standard library. To inspect the input layout, run `python -B -m tests.generate ../format-check`. This creates a small artificial grid and noise volume solely for checking the file format.
@@ -61,6 +62,8 @@ On W057 T0 we also [timed complete commands](benchmarks/process.csv) from proces
 Optional `--mode sparse` also limits message storage to active cells and encodes runs of equal rounded interpolation weights. In two recorded calls it reduced the large working arrays by 46.82% and 38.24% against the accelerated dense implementation. Median peak worker memory fell from 404.28 to 338.31 MiB and from 259.25 to 245.89 MiB. These are isolated solver calls. Full inference also needs model, volume and tensor storage.
 
 With the [paired runner](Paired.md), the released CLI completed two reference runs in 136.58 seconds and two sparse runs in 51.53 seconds on W057 T0 (2.65×). The runner reversed the order for the second pair and verified both pairs against the same outputs. [Run-by-run data](benchmarks/w057-sparse.json) cover one patch on a shared CPU.
+
+The [standalone checker](benchmarks/validate_pair.py) redoes the arithmetic for both pairs using only Python’s standard library. Run it before installing PyTorch or obtaining a CT volume.
 
 See the [measurement notes](benchmarks/README.md) for definitions and caveats. The releases retain the C++ kernels measured in these comparisons. Bitwise agreement on these inputs does not establish accuracy on new surfaces, general speedups, or readable text.
 
