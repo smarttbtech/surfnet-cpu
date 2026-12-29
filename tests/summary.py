@@ -91,6 +91,10 @@ class Summary(unittest.TestCase):
             path = SCRIPT.with_name(file)
             self.assertIn("arithmetic checked", self.run_cli(path))
             self.assertIn("Arithmetic only", self.run_cli("--summary", path))
+        extra = sorted((SCRIPT.parent / "second-machine").glob("*.json"))
+        self.assertEqual(len(extra), 3)
+        for path in extra:
+            self.assertIn("reference / fast", self.run_cli("--summary", path))
         doc = json.loads(SCRIPT.with_name("w057-sparse.json").read_text())
         with self.assertRaisesRegex(ValueError, "identity"):
             check(doc, expected_file="211-small.json")
