@@ -96,6 +96,23 @@ python -B compare.py ../result-reference ../result-compact
 
 Agreement checks numerical consistency. It cannot establish the true sheet position or support a claim about ink or readable text.
 
+## Measure changes from the draft
+
+Run this optional check on a completed result with NumPy, Pillow and tifffile. It needs only the original coordinate TIFFs, both input masks and the output directory.
+
+```bash
+python -B geometry.py --data "$CASE" --run ../result-compact
+```
+
+The check compares the draft and masks to the saved fingerprints, verifies the saved arrays and decoded output TIFFs, and requires exact agreement at every anchor before and after float32 export. A failed check exits with a nonzero status and no summary. These consistency checks cannot authenticate a run. They assume the 9.362 µm voxel pitch required by `correct.py` and skip metadata, CT and weights.
+
+The JSON output gives counts, medians, linearly interpolated 95th percentiles and maxima in µm. Measurements use the unrounded `raw_xyz` map and the original draft at identical grid indices.
+
+- Target displacement is the straight-line 3D distance moved at each solve point, including zeros.
+- Edge change is the absolute difference between the two 3D edge lengths. Each horizontal or vertical pair of valid neighbors counts once. Edges crossing from anchors to targets are separate from edges within the target region. Empty groups have count zero and null statistics.
+
+A group of targets can move together while preserving all its internal edge lengths. Inspect large boundary changes against the CT. Neither small nor large changes establish reconstruction accuracy. The command writes only aggregate JSON to standard output. Review even aggregate values before sharing.
+
 ## Implementation and credit
 
 The C++ kernels in `cpu25/kern.cpp`, `cpu25/sample.cpp`, `pack13.cpp` and `sparse.cpp` retain the measured sources and floating-point compiler flags. The release isolates the local volume reader, checks source compatibility, accepts explicit external paths and exposes sparse dispatch as a mode. It omits bundled examples, weight files, reference outputs and automatic downloads. The V25 message kernel mentioned in the sparse source is included as `cpu25/kern.cpp`.

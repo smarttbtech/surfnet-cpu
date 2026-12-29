@@ -132,6 +132,7 @@ def verify_saved(run, identity):
             check(image.shape == valid.shape and image.dtype == np.float32
                   and np.array_equal(image[valid], xyz[..., j][valid].astype(np.float32))
                   and (image[~valid] == -1).all(), f"Inconsistent {name} TIFF")
+    return known, solve, xyz
 
 
 def verify(args, env, ref, other, log):

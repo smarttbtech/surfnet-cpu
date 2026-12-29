@@ -10,7 +10,7 @@ def main():
         raise SystemExit("Use Python with assertions enabled")
     check_upstream()
     env = dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
-    for test in ("inputs", "sampling", "messages", "packing", "sparse", "paired", "summary"):
+    for test in ("inputs", "sampling", "messages", "packing", "sparse", "paired", "summary", "geometry"):
         print(f"\n--- {test} ---", flush=True)
         subprocess.run([sys.executable, "-B", "-m", "tests." + test], env=env, check=True)
     print("All generated checks passed.")
