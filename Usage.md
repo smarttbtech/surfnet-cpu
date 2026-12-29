@@ -119,6 +119,22 @@ The `target_cells` section checks local distortion. Each complete 2 × 2 cell wi
 
 A group of targets can move together while preserving all its internal edge lengths. Inspect large boundary changes against the CT. Neither small nor large changes establish reconstruction accuracy. The command writes only aggregate JSON to standard output. Review even aggregate values before sharing.
 
+### Locate cells for inspection
+
+If a maximum looks unusual, request a private CSV to find the corresponding grid cells. Run this in the same environment as the aggregate check. Choose a new filename in a private directory outside the repository.
+
+```bash
+python -B geometry.py --data "$CASE" --run ../result-compact --cell-csv ../review.csv --top 10
+```
+
+By default the command creates no CSV. The optional file contains local grid indices. Keep it with the original data and out of public issues and commits. The JSON on standard output is unchanged. On the supported Linux setup the command creates an owner-only file and uses a hard link to place the complete file at the requested path. Its parent directory must exist and support hard links. An occupied path fails without replacement.
+
+The file lists up to ten cells per metric by default. Choose a positive count with `--top`. The first list ranks by area change, the second by normal rotation, both largest first. Ties use ascending row then column. A cell can appear in both lists. A patch without complete target cells yields a header alone.
+
+- `row` and `column` give the zero-based top-left corner of the 2 × 2 cell in the input grid. Use the input grid to map them to CT voxel coordinates. Check that cell and its neighbors against the original CT.
+- `rank` starts at 1 for each metric. Both measurements use the same per-cell maxima as the JSON summary. Different triangles may give the two maxima.
+- `draft_degenerate` and `result_degenerate` are 1 when any triangle in the cell meets the corresponding degeneracy criterion. An empty angle means no normal pair could be compared. Such cells only qualify for the area list.
+
 ## Implementation and credit
 
 The C++ kernels in `cpu25/kern.cpp`, `cpu25/sample.cpp`, `pack13.cpp` and `sparse.cpp` retain the measured sources and floating-point compiler flags. The release isolates the local volume reader, checks source compatibility, accepts explicit external paths and exposes sparse dispatch as a mode. It omits bundled examples, weight files, reference outputs and automatic downloads. The V25 message kernel mentioned in the sparse source is included as `cpu25/kern.cpp`.

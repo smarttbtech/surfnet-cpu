@@ -1,4 +1,5 @@
 """Generated checks for the local geometry summary. Run with python -B -m tests.geometry."""
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -51,9 +52,9 @@ class Geometry(unittest.TestCase):
                                          spread=digest(maps["spread"])))
         (self.run / "report.json").write_text(json.dumps(report), encoding="utf-8")
 
-    def cli(self):
+    def cli(self, *args):
         return subprocess.run([sys.executable, "-B", geometry.__file__, "--data", str(self.root),
-                               "--run", str(self.run)], capture_output=True, text=True)
+                               "--run", str(self.run), *args], capture_output=True, text=True)
 
     def test_rigid_target_translation(self):
         self.save()
@@ -148,6 +149,81 @@ class Geometry(unittest.TestCase):
         self.assertEqual(out["normal_pairs_tested"], 0)
         for key in ("max_abs_triangle_area_change_um2", "max_normal_turn_deg"):
             self.assertEqual(out[key], dict(count=0, median=None, p95=None, maximum=None))
+
+    def test_opt_in_rankings(self):
+        self.q = self.p.copy()
+        self.q[:, 2, 0] += 3
+        self.save()
+        path = self.root / "private.csv"
+        before = set(self.root.iterdir())
+        original = self.cli()
+        self.assertEqual(original.returncode, 0)
+        self.assertEqual(set(self.root.iterdir()), before)
+        result = self.cli("--cell-csv", path, "--top", "1")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, original.stdout)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        rows = list(csv.DictReader(path.read_text().splitlines()))
+        # Area ranks the stretched right cell first. Both turns are zero.
+        self.assertEqual([(r["metric"], r["rank"], r["row"], r["column"]) for r in rows],
+                         [("area", "1", "0", "1"), ("turn", "1", "0", "0")])
+        self.assertAlmostEqual(float(rows[0]["max_abs_triangle_area_change_um2"]), 7.5*9.362**2)
+        self.assertEqual(float(rows[0]["max_normal_turn_deg"]), 0)
+        self.assertNotIn("private-case", path.read_text())
+        self.assertEqual(set(self.root.iterdir()), before | {path})
+
+    def test_review_order_and_missing_normal(self):
+        self.q[:] = self.p
+        self.q[:, 1:] = self.p[:, 0:1]
+        self.save()
+        path = self.root / "flat.csv"
+        result = self.cli("--cell-csv", path)
+        self.assertEqual(result.returncode, 0)
+        rows = list(csv.DictReader(path.read_text().splitlines()))
+        self.assertEqual([(r["column"], r["rank"]) for r in rows], [("0", "1"), ("1", "2")])
+        for r in rows:
+            self.assertEqual(r["metric"], "area")
+            self.assertEqual(r["max_normal_turn_deg"], "")
+            self.assertEqual(r["draft_degenerate"], "0")
+            self.assertEqual(r["result_degenerate"], "1")
+
+    def test_review_exclusive_and_validated(self):
+        self.save()
+        path = self.root / "keep.csv"
+        path.write_text("unchanged")
+        link = self.root / "alias.csv"
+        link.symlink_to(path)
+        new = self.root / "new.csv"
+        before = set(self.root.iterdir())
+        for dest in (path, link, self.root / "missing" / "file.csv"):
+            result = self.cli("--cell-csv", dest)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn(str(self.root), result.stderr)
+        self.assertEqual(path.read_text(), "unchanged")
+        self.assertTrue(link.is_symlink())
+        for args in (("--top", "5"), ("--cell-csv", new, "--top", "0"),
+                     ("--cell-csv", new, "--top", "-1"), ("--cell-c", new)):
+            self.assertNotEqual(self.cli(*args).returncode, 0)
+        write_grid(self.root / "draft.tifxyz", self.p + 1)
+        self.assertNotEqual(self.cli("--cell-csv", new).returncode, 0)
+        self.assertEqual(set(self.root.iterdir()), before)
+
+    def test_review_empty_and_ties(self):
+        use = np.array([[False, True, True], [True, False, True]])
+        areas = np.array([3., 1., 3., 0.])
+        angles = np.array([-1., 10., 4., 10.])
+        ok = np.zeros(4, bool)
+        rows = list(geometry.review_rows(use, areas, angles, ok, ok, 2))
+        self.assertEqual([r[2:4] for r in rows], [(0, 1), (1, 0), (0, 2), (1, 2)])
+        self.assertIsNone(rows[0][5])
+        self.k[:, 1] = self.s[:, 1] = False
+        self.p[:, 1] = self.q[:, 1] = -1
+        self.save()
+        path = self.root / "empty.csv"
+        self.assertEqual(self.cli("--cell-csv", path).returncode, 0)
+        self.assertEqual(len(path.read_text().splitlines()), 1)
 
     def test_rehashed_moved_anchor(self):
         self.q[0, 0, 0] += 1

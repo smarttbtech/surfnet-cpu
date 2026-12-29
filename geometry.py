@@ -1,9 +1,12 @@
 """Measure geometry changes in a completed local correct.py run."""
 import argparse
+import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 import numpy as np
 from PIL import Image
@@ -33,7 +36,30 @@ def stats(values, scale=VOXEL_UM):
                 maximum=float(scaled.max()))
 
 
-def cell_stats(draft, corrected, valid, solve):
+def review_rows(use, area_um2, turn, bad_before, bad_after, top):
+    """Two rankings. Nonzero visits cells in row-major order, including for ties."""
+    rows, cols = np.nonzero(use)
+    for name, values in (("area", area_um2), ("turn", turn)):
+        candidates = np.flatnonzero(values >= 0)
+        order = np.argsort(-values[candidates], kind="stable")[:top]
+        for rank, i in enumerate(candidates[order], 1):
+            yield (name, rank, int(rows[i]), int(cols[i]), float(area_um2[i]),
+                   float(turn[i]) if turn[i] >= 0 else None, int(bad_before[i]), int(bad_after[i]))
+
+
+def write_review(path, rows):
+    """Link the completed private file into place only if the name is unused."""
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
+                                     dir=path.parent, delete_on_close=False) as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(("metric", "rank", "row", "column", "max_abs_triangle_area_change_um2",
+                         "max_normal_turn_deg", "draft_degenerate", "result_degenerate"))
+        writer.writerows(rows)
+        f.close()
+        os.link(f.name, path)
+
+
+def cell_stats(draft, corrected, valid, solve, *, review=None, top=10):
     """Measure worst triangle changes per complete cell, considering both diagonals."""
     def corners(a):
         return a[:-1, :-1], a[:-1, 1:], a[1:, 1:], a[1:, :-1]
@@ -72,6 +98,8 @@ def cell_stats(draft, corrected, valid, solve):
         angle = np.arctan2(np.linalg.norm(np.cross(x, y), axis=1), (x*y).sum(axis=1))
         turn[ok] = np.maximum(turn[ok], np.degrees(angle))
 
+    if review is not None:
+        review.extend(review_rows(use, area_change * VOXEL_UM**2, turn, bad_before, bad_after, top))
     return dict(count=n, draft_degenerate_cells=int(bad_before.sum()),
                 result_degenerate_cells=int(bad_after.sum()),
                 normal_pairs_tested=tested, turn_over_90_cells=int((turn > 90).sum()),
@@ -79,7 +107,7 @@ def cell_stats(draft, corrected, valid, solve):
                 max_normal_turn_deg=stats(turn[turn >= 0], 1.0))
 
 
-def measure(data, run):
+def measure(data, run, *, review=None, top=10):
     report = json.loads((run / "report.json").read_text(encoding="utf-8"))
     known, solve, xyz = verify_saved(run, report)
     check(2 <= min(known.shape) and max(known.shape) <= 256, "Unexpected grid size")
@@ -117,21 +145,31 @@ def measure(data, run):
         internal.append(change[~crossing])
     return dict(measure="geometry change only", voxel_um=VOXEL_UM,
                 anchors_unchanged=int(known.sum()),
-                target_cells=cell_stats(draft, corrected, valid, solve),
+                target_cells=cell_stats(draft, corrected, valid, solve, review=review, top=top),
                 target_displacement_um=stats(shift),
                 anchor_target_abs_length_change_um=stats(np.concatenate(boundary)),
                 target_target_abs_length_change_um=stats(np.concatenate(internal)))
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--data", type=Path, required=True, help="Original case directory")
     parser.add_argument("--run", type=Path, required=True, help="Completed correction directory")
+    parser.add_argument("--cell-csv", type=Path, help="New private file for ranked grid indices")
+    parser.add_argument("--top", type=int, help="Cells per metric for --cell-csv (default 10)")
     args = parser.parse_args()
+    if args.top is not None and (args.cell_csv is None or args.top < 1):
+        parser.error("--top needs --cell-csv and a positive count")
+    rows = [] if args.cell_csv is not None else None
     try:
-        summary = measure(args.data, args.run)
+        summary = measure(args.data, args.run, review=rows, top=args.top or 10)
     except Exception:
         sys.exit("Geometry check failed. Verify the draft, masks, report, maps and exported TIFFs.")
+    if rows is not None:
+        try:
+            write_review(args.cell_csv, rows)
+        except OSError:
+            sys.exit("Cannot create private cell CSV. Use a new path on a writable local filesystem.")
     print(json.dumps(summary, indent=2, allow_nan=False))
 
 
