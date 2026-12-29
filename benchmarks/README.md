@@ -17,3 +17,14 @@ For a new paired run, use [the CLI](../Usage.md) with identical input, environme
 We ran each mode on W057 T0 after separating the adapter from the research driver and adding the input checks. Each mode used the same five logical CPUs, 37 input blocks, 4,800 anchors and 1,600 targets. All five map arrays, three decoded TIFFs, metadata, input hashes, output hashes and block lists matched the reference. The reference itself matched the earlier driver. Both compact and sparse mode used 36 packed calls and zero packing fallbacks. The last sparse pass reserved 10,398,976 bytes for its working vectors.
 
 Correction-only times in run order were 29.41 s fast, 27.43 s sparse, 80.10 s reference and 28.57 s compact. This was a single compatibility check with other processes active. It is excluded from all benchmark ratios.
+
+## Sparse mode on a second papyrus
+
+We also ran the released sparse mode on the two PHerc. 211 cases with four logical CPUs. These are one-sided extensions on one sheet. Each uses 1,600 anchors and 1,600 target locations. The input files encode the original 9.362 µm voxel size and the level-one voxel-centre offset of 4.681 µm. No CT samples were rescaled. The adapter matched all six input fingerprints and the three archived reference output hashes on each case. We compared the unrounded arrays directly with their archived counterparts and the decoded coordinate TIFFs with the float32 export.
+
+| Case | CT blocks | Targeted re-solves, cells | Draft retained, cells | Compact calls | Packing fallbacks |
+|---|---:|---:|---:|---:|---:|
+| L0 | 22 | 1,344 | 808 | 60 | 0 |
+| L1 | 20 | 1,236 | 860 | 60 | 0 |
+
+This tests compatibility on a different input geometry. The large retained counts illustrate a limit of the original solver on long extensions. Exact numerical agreement preserves that limitation. The two locations were already used in the dense timing comparison and are not independent evidence of surface quality.

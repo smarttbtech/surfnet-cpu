@@ -37,9 +37,9 @@ Create a directory with these four entries. Use only inputs you have permission 
 
 | Entry | Requirements |
 | --- | --- |
-| `draft.tifxyz/` | Matching 2D floating-point `x.tif`, `y.tif`, `z.tif` arrays. Each dimension must be 2–256 cells. Positions are positive XYZ coordinates in level-0 voxels. Encode invalid cells as the full triple `(-1, -1, -1)`. If present, `meta.json` must agree with these units and pitch. |
+| `draft.tifxyz/` | Matching 2D floating-point `x.tif`, `y.tif`, `z.tif` arrays. Prefer uncompressed TIFFs unless you have installed a compatible decoder. Each dimension must be 2–256 cells. Positions are positive XYZ coordinates in level-0 voxels. Encode invalid cells as the full triple `(-1, -1, -1)`. If present, `meta.json` must agree with these units and pitch. |
 | `known.png` | Fixed anchors. Each coordinate must be exactly representable in float32. |
-| `solve.png` | Cells to correct. Both masks must match the grid, be monochrome with values 0, 1 or 255, contain at least one active cell, have no overlap and together cover all valid cells. Nonzero means active. |
+| `solve.png` | Cells to correct. Both masks must match the grid, use PNG mode `1` or `L` with values 0, 1 or 255, contain at least one active cell, have no overlap and together cover all valid cells. Nonzero means active. |
 | `volume.zarr/` | Local OME-Zarr v2, ZYX uint8, C order, 128³ chunks, zero fill, no filters. Store every required block, including all-zero blocks. For compressed blocks, install `numcodecs` with the appropriate codec. |
 
 The mesh must already have the SurfNet grid spacing. The runner checks each measured step against the nominal 47.46 µm using `abs(47.46 / step_um - 1) <= 0.05`. Every target must touch a complete grid quadrilateral and lie within 40 grid steps of a fixed anchor.
