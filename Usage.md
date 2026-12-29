@@ -135,6 +135,14 @@ The file lists up to ten cells per metric by default. Choose a positive count wi
 - `rank` starts at 1 for each metric. Both measurements use the same per-cell maxima as the JSON summary. Different triangles may give the two maxima.
 - `draft_degenerate` and `result_degenerate` are 1 when any triangle in the cell meets the corresponding degeneracy criterion. An empty angle means no normal pair could be compared. Such cells only qualify for the area list.
 
+### Spread inspections across the grid
+
+A group of neighboring cells can occupy most of the list. To inspect more locations, add `--min-cell-distance 2` to the CSV command. Within each list the selected cells then share no grid points, even at their corners.
+
+The option requires `--cell-csv` and a positive integer. Its default of 1 keeps the original ordering. The distance in grid steps is the larger of the absolute row and column differences between two top-left corners. It is measured across gaps too. It does not estimate distance in the CT volume.
+
+The command visits each list in descending order and keeps the first cell. It skips any later cell closer than the requested distance to a retained cell in that list. A distance exactly equal to the minimum is allowed. Selection stops at `--top` or when no candidates remain. This greedy selection can return fewer cells and can omit large changes near stronger ones. Area and rotation are ranked independently. The same cell can still appear in both lists. The aggregate JSON always measures the entire eligible grid.
+
 ## Implementation and credit
 
 The C++ kernels in `cpu25/kern.cpp`, `cpu25/sample.cpp`, `pack13.cpp` and `sparse.cpp` retain the measured sources and floating-point compiler flags. The release isolates the local volume reader, checks source compatibility, accepts explicit external paths and exposes sparse dispatch as a mode. It omits bundled examples, weight files, reference outputs and automatic downloads. The V25 message kernel mentioned in the sparse source is included as `cpu25/kern.cpp`.

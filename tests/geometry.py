@@ -188,6 +188,74 @@ class Geometry(unittest.TestCase):
             self.assertEqual(r["draft_degenerate"], "0")
             self.assertEqual(r["result_degenerate"], "1")
 
+    def test_spaced_review_cli(self):
+        self.save()
+        baseline = self.root / "all.csv"
+        explicit = self.root / "same.csv"
+        sparse = self.root / "separate.csv"
+        initial = self.cli("--cell-csv", baseline)
+        self.assertEqual(initial.returncode, 0)
+        for path, steps in [(explicit, "1"), (sparse, "2")]:
+            result = self.cli("--cell-csv", path, "--min-cell-distance", steps)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, initial.stdout)
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+        self.assertEqual(baseline.read_bytes(), explicit.read_bytes())
+        rows = list(csv.DictReader(sparse.read_text().splitlines()))
+        self.assertEqual([(r["metric"], r["rank"], r["column"]) for r in rows],
+                         [("area", "1", "0"), ("turn", "1", "0")])
+        original = sparse.read_bytes()
+        rerun = self.cli("--cell-csv", sparse, "--min-cell-distance", "3")
+        self.assertNotEqual(rerun.returncode, 0)
+        self.assertEqual(rerun.stdout, "")
+        self.assertEqual(sparse.read_bytes(), original)
+
+    def test_spacing_argument_validation(self):
+        self.save()
+        output = self.root / "unused.csv"
+        for value in ("0", "-1", "1.5"):
+            result = self.cli("--cell-csv", output, "--min-cell-distance", value)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertFalse(output.exists())
+        self.assertNotEqual(self.cli("--min-cell-distance", "2").returncode, 0)
+
+    def test_spacing_diagonals_and_separate_lists(self):
+        # The central cell wins the area ranking, blocking all eight neighbors.
+        use = np.ones((3, 3), dtype=bool)
+        areas = np.ones(9)
+        areas[4] = 9.
+        angles = np.ones(9)
+        angles[4] = -1.
+        ok = np.zeros(9, dtype=bool)
+        rows = list(geometry.review_rows(use, areas, angles, ok, ok, 10, 2))
+        self.assertEqual(rows[0][:4], ("area", 1, 1, 1))
+        self.assertIsNone(rows[0][5])
+        self.assertEqual([r[:4] for r in rows[1:]], [
+            ("turn", 1, 0, 0), ("turn", 2, 0, 2), ("turn", 3, 2, 0), ("turn", 4, 2, 2)])
+        far = list(geometry.review_rows(use, areas, angles, ok, ok, 10, 1000))
+        self.assertEqual([r[:4] for r in far], [("area", 1, 1, 1), ("turn", 1, 0, 0)])
+
+    def test_spacing_against_pairwise_distances(self):
+        rng = np.random.default_rng(411)
+        for steps in (1, 2, 3, 5):
+            for top in (1, 6, 100):
+                use = rng.random((11, 17)) < 0.65
+                points = list(zip(*np.nonzero(use)))
+                n = len(points)
+                metrics = [rng.integers(low, 8, size=n).astype(float) for low in (0, -1)]
+                ok = np.zeros(n, dtype=bool)
+                got = list(geometry.review_rows(use, *metrics, ok, ok, top, steps))
+                expected = []
+                for name, scores in zip(("area", "turn"), metrics):
+                    keep = []
+                    for i in sorted(range(n), key=lambda k: (-scores[k], points[k])):
+                        y, x = points[i]
+                        if scores[i] >= 0 and all(max(abs(y-r), abs(x-c)) >= steps for r, c in keep):
+                            keep.append((y, x))
+                    expected.extend((name, j, y, x) for j, (y, x) in enumerate(keep[:top], 1))
+                self.assertEqual([r[:4] for r in got], expected)
+
     def test_review_exclusive_and_validated(self):
         self.save()
         path = self.root / "keep.csv"

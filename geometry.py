@@ -36,15 +36,27 @@ def stats(values, scale=VOXEL_UM):
                 maximum=float(scaled.max()))
 
 
-def review_rows(use, area_um2, turn, bad_before, bad_after, top):
+def review_rows(use, area_um2, turn, bad_before, bad_after, top, min_cell_distance=1):
     """Two rankings. Nonzero visits cells in row-major order, including for ties."""
     rows, cols = np.nonzero(use)
+    radius = min_cell_distance - 1
     for name, values in (("area", area_um2), ("turn", turn)):
         candidates = np.flatnonzero(values >= 0)
-        order = np.argsort(-values[candidates], kind="stable")[:top]
-        for rank, i in enumerate(candidates[order], 1):
-            yield (name, rank, int(rows[i]), int(cols[i]), float(area_um2[i]),
+        order = np.argsort(-values[candidates], kind="stable")
+        blocked = np.zeros(use.shape, dtype=bool)
+        rank = 0
+        for i in candidates[order]:
+            r, c = int(rows[i]), int(cols[i])
+            if blocked[r, c]:
+                continue
+            # A square excludes all smaller Chebyshev distances in this list.
+            if radius:
+                blocked[max(0, r-radius):r+radius+1, max(0, c-radius):c+radius+1] = True
+            rank += 1
+            yield (name, rank, r, c, float(area_um2[i]),
                    float(turn[i]) if turn[i] >= 0 else None, int(bad_before[i]), int(bad_after[i]))
+            if rank >= top:
+                break
 
 
 def write_review(path, rows):
@@ -59,7 +71,7 @@ def write_review(path, rows):
         os.link(f.name, path)
 
 
-def cell_stats(draft, corrected, valid, solve, *, review=None, top=10):
+def cell_stats(draft, corrected, valid, solve, *, review=None, top=10, min_cell_distance=1):
     """Measure worst triangle changes per complete cell, considering both diagonals."""
     def corners(a):
         return a[:-1, :-1], a[:-1, 1:], a[1:, 1:], a[1:, :-1]
@@ -99,7 +111,8 @@ def cell_stats(draft, corrected, valid, solve, *, review=None, top=10):
         turn[ok] = np.maximum(turn[ok], np.degrees(angle))
 
     if review is not None:
-        review.extend(review_rows(use, area_change * VOXEL_UM**2, turn, bad_before, bad_after, top))
+        review.extend(review_rows(use, area_change * VOXEL_UM**2, turn, bad_before, bad_after,
+                                  top, min_cell_distance))
     return dict(count=n, draft_degenerate_cells=int(bad_before.sum()),
                 result_degenerate_cells=int(bad_after.sum()),
                 normal_pairs_tested=tested, turn_over_90_cells=int((turn > 90).sum()),
@@ -107,7 +120,7 @@ def cell_stats(draft, corrected, valid, solve, *, review=None, top=10):
                 max_normal_turn_deg=stats(turn[turn >= 0], 1.0))
 
 
-def measure(data, run, *, review=None, top=10):
+def measure(data, run, *, review=None, top=10, min_cell_distance=1):
     report = json.loads((run / "report.json").read_text(encoding="utf-8"))
     known, solve, xyz = verify_saved(run, report)
     check(2 <= min(known.shape) and max(known.shape) <= 256, "Unexpected grid size")
@@ -145,7 +158,8 @@ def measure(data, run, *, review=None, top=10):
         internal.append(change[~crossing])
     return dict(measure="geometry change only", voxel_um=VOXEL_UM,
                 anchors_unchanged=int(known.sum()),
-                target_cells=cell_stats(draft, corrected, valid, solve, review=review, top=top),
+                target_cells=cell_stats(draft, corrected, valid, solve, review=review, top=top,
+                                        min_cell_distance=min_cell_distance),
                 target_displacement_um=stats(shift),
                 anchor_target_abs_length_change_um=stats(np.concatenate(boundary)),
                 target_target_abs_length_change_um=stats(np.concatenate(internal)))
@@ -157,12 +171,17 @@ def main():
     parser.add_argument("--run", type=Path, required=True, help="Completed correction directory")
     parser.add_argument("--cell-csv", type=Path, help="New private file for ranked grid indices")
     parser.add_argument("--top", type=int, help="Cells per metric for --cell-csv (default 10)")
+    parser.add_argument("--min-cell-distance", type=int,
+                        help="Minimum Chebyshev distance in grid steps per CSV list (default 1)")
     args = parser.parse_args()
+    if args.min_cell_distance is not None and (args.cell_csv is None or args.min_cell_distance < 1):
+        parser.error("--min-cell-distance needs --cell-csv and a positive integer")
     if args.top is not None and (args.cell_csv is None or args.top < 1):
         parser.error("--top needs --cell-csv and a positive count")
     rows = [] if args.cell_csv is not None else None
     try:
-        summary = measure(args.data, args.run, review=rows, top=args.top or 10)
+        summary = measure(args.data, args.run, review=rows, top=args.top or 10,
+                          min_cell_distance=args.min_cell_distance or 1)
     except Exception:
         sys.exit("Geometry check failed. Verify the draft, masks, report, maps and exported TIFFs.")
     if rows is not None:
