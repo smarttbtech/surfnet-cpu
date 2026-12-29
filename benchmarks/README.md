@@ -28,3 +28,24 @@ We also ran the released sparse mode on the two PHerc. 211 cases with four logic
 | L1 | 20 | 1,236 | 860 | 60 | 0 |
 
 This tests compatibility on a different input geometry. The large retained counts illustrate a limit of the original solver on long extensions. Exact numerical agreement preserves that limitation. The two locations were already used in the dense timing comparison and are not independent evidence of surface quality.
+
+## Alternating reference and sparse processes
+
+The [paired runner](../Paired.md) measured two pairs on W057 T0 using the released CLI. The [machine-readable summary](w057-sparse.json) preserves the order and full precision. The modes ran sequentially, with one fresh process per correction. Both compared equal within each pair. The two reference runs also matched across pairs. All four runs used the same 37 CT blocks.
+
+| Pair and order | Reference wall time | Sparse wall time | Reference / sparse |
+|---|---:|---:|---:|
+| 1 · reference first | 70.844 s | 26.958 s | 2.628× |
+| 2 · sparse first | 65.734 s | 24.570 s | 2.675× |
+| Total | 136.578 s | 51.528 s | 2.651× |
+
+Wall time includes starting Python, validation, compilation, loading the model, solving, writing results and shutdown. It excludes later comparisons. The two solver intervals alone totalled 129.371 and 42.397 seconds. Median peak worker RSS was 1,508,898 KiB for reference and 1,314,756 KiB for sparse. These worker measurements include libraries and tensors and exclude child processes such as the compiler.
+
+We used five logical CPUs on a shared AMD EPYC 9V74 host with Python 3.12.16, PyTorch 2.8.0+cpu, NumPy 2.3.5, tifffile 2026.12.12 and g++ 14.2.0. Other tasks could run concurrently. We did not flush caches. Both pairs reuse a single patch. This run measures the combined effect of packing and the sparse kernel. Keep it separate from the six-patch dense comparison and the isolated solver memory measurements.
+
+To repeat this protocol on a registered case, set up the [required inputs](../Usage.md) and choose five logical CPUs available on your machine. The CPU numbers below reproduce the affinity of this run.
+
+```bash
+taskset -c 3,4,6,7,8 python -B paired.py --data "$CASE" --weights "$WEIGHTS" \
+  --baseline reference --candidate sparse --pairs 2 --threads 5 --out ../pair-reference-sparse
+```

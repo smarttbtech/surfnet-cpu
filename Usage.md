@@ -101,3 +101,7 @@ Agreement checks numerical consistency. It cannot establish the true sheet posit
 The C++ kernels in `cpu25/kern.cpp`, `cpu25/sample.cpp`, `pack13.cpp` and `sparse.cpp` retain the measured sources and floating-point compiler flags. The release isolates the local volume reader, checks source compatibility, accepts explicit external paths and exposes sparse dispatch as a mode. It omits bundled examples, weight files, reference outputs and automatic downloads. The V25 message kernel mentioned in the sparse source is included as `cpu25/kern.cpp`.
 
 The CPU adaptations follow SurfNet's interpolation, input construction and belief propagation. The upstream MIT notice is preserved in [LICENSE.upstream](LICENSE.upstream). The [project license](LICENSE) covers this project's contributions. Obtain datasets and weights separately under their own terms.
+
+## Compare modes on your own patch
+
+The [paired benchmark](Paired.md) alternates two modes, checks outputs and records end-to-end wall time, solver time, CPU time and peak worker memory. It also includes a small standalone test that runs without upstream sources or data.

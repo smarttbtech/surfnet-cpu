@@ -4,7 +4,7 @@ Correct a proposed papyrus surface on a Linux CPU and export the result as a `ti
 
 **Two papyri, six registered patches.** We measured correction times of **215.62 seconds versus 590.62** on four PHerc. 139 patches and **122.83 versus 292.62** on two PHerc. 211 patches. The saved output fields matched bit for bit in every pair. The benefit is less waiting between a surface proposal and its inspection. The tool does not detect ink.
 
-[Installation and input format](Usage.md) · [Measured data](benchmarks/) · [Comparison script](compare.py) · [MIT license](LICENSE)
+[Installation and input format](Usage.md) · [Paired benchmark](Paired.md) · [Measured data](benchmarks/) · [Comparison script](compare.py) · [MIT license](LICENSE)
 
 ## Try it without a scan
 
@@ -59,6 +59,8 @@ On W057 T0 we also [timed complete commands](benchmarks/process.csv) from proces
 ## Lower memory for the message solver
 
 Optional `--mode sparse` also limits message storage to active cells and encodes runs of equal rounded interpolation weights. In two recorded calls it reduced the large working arrays by 46.82% and 38.24% against the accelerated dense implementation. Median peak worker memory fell from 404.28 to 338.31 MiB and from 259.25 to 245.89 MiB. These are isolated solver calls. Full inference also needs model, volume and tensor storage.
+
+With the [paired runner](Paired.md), the released CLI completed two reference runs in 136.58 seconds and two sparse runs in 51.53 seconds on W057 T0 (2.65×). The runner reversed the order for the second pair and verified both pairs against the same outputs. [Run-by-run data](benchmarks/w057-sparse.json) cover one patch on a shared CPU.
 
 See the [measurement notes](benchmarks/README.md) for definitions and caveats. The releases retain the C++ kernels measured in these comparisons. Bitwise agreement on these inputs does not establish accuracy on new surfaces, general speedups, or readable text.
 
