@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.so
+*.tifxyz/
+*.zarr/
+*.npz
+*.pt
+*.pth
+report.json
+known.png
+solve.png

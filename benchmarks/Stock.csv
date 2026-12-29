@@ -1,0 +1,3 @@
+arm,main_blocks,stock_blocks,only_main,only_stock,hash_fields,mismatches,differing,margin_only_absent,sample_calls,checked_queries,depth_fine,depth_context,wall_s,audit_s,audit_pct
+B,37,37,0,0,15,0,,7,36,18814616,25,97,33.8531518009986,0.36749174901342485,1.0855466314441793
+A,37,37,0,0,15,0,,7,36,18814616,25,97,79.73282088000269,0.32330029598233523,0.40547956589783746

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="480" viewBox="0 0 900 480">
+<title>CPU surface correction, elapsed seconds by papyrus patch</title>
+<rect width="900" height="480" fill="#fcfcfa" rx="14"/>
+<g font-family="system-ui, sans-serif" fill="#183538">
+<text x="28" y="36" font-size="23" font-weight="650">CPU correction time per patch</text>
+<rect x="485" y="22" width="22.00" height="13" rx="3" fill="#60738c"/>
+<text x="515" y="35" font-size="16" font-weight="400">Reference</text>
+<rect x="645" y="22" width="22.00" height="13" rx="3" fill="#087d66"/>
+<text x="675" y="35" font-size="16" font-weight="400">Fast</text>
+<text x="174.0" y="73" font-size="13" font-weight="400">0</text>
+<rect x="180.0" y="84" width="1.00" height="329" rx="3" fill="#d7e1df"/>
+<text x="281.5" y="73" font-size="13" font-weight="400">50</text>
+<rect x="287.5" y="84" width="1.00" height="329" rx="3" fill="#d7e1df"/>
+<text x="389.0" y="73" font-size="13" font-weight="400">100</text>
+<rect x="395.0" y="84" width="1.00" height="329" rx="3" fill="#d7e1df"/>
+<text x="496.5" y="73" font-size="13" font-weight="400">150</text>
+<rect x="502.5" y="84" width="1.00" height="329" rx="3" fill="#d7e1df"/>
+<text x="604.0" y="73" font-size="13" font-weight="400">200</text>
+<rect x="610.0" y="84" width="1.00" height="329" rx="3" fill="#d7e1df"/>
+<text x="711.5" y="73" font-size="13" font-weight="400">250</text>
+<rect x="717.5" y="84" width="1.00" height="329" rx="3" fill="#d7e1df"/>
+<text x="751" y="73" font-size="13" font-weight="400">seconds</text>
+<text x="27" y="106" font-size="13" font-weight="400">PHerc. 139</text>
+<text x="27" y="127" font-size="17" font-weight="600">W057T0</text>
+<rect x="180" y="93" width="145.97" height="14" rx="3" fill="#60738c"/>
+<text x="334" y="105" font-size="13" font-weight="400">67.89</text>
+<rect x="180" y="113" width="59.32" height="14" rx="3" fill="#087d66"/>
+<text x="247" y="125" font-size="13" font-weight="400">27.59</text>
+<text x="774" y="117" font-size="18" font-weight="650">2.46×</text>
+<text x="27" y="160" font-size="13" font-weight="400">PHerc. 139</text>
+<text x="27" y="181" font-size="17" font-weight="600">W056T2</text>
+<rect x="180" y="147" width="496.18" height="14" rx="3" fill="#60738c"/>
+<text x="684" y="159" font-size="13" font-weight="400">230.78</text>
+<rect x="180" y="167" width="189.69" height="14" rx="3" fill="#087d66"/>
+<text x="378" y="179" font-size="13" font-weight="400">88.23</text>
+<text x="774" y="171" font-size="18" font-weight="650">2.62×</text>
+<text x="27" y="214" font-size="13" font-weight="400">PHerc. 139</text>
+<text x="27" y="235" font-size="17" font-weight="600">W059T0</text>
+<rect x="180" y="201" width="487.96" height="14" rx="3" fill="#60738c"/>
+<text x="676" y="213" font-size="13" font-weight="400">226.96</text>
+<rect x="180" y="221" width="161.45" height="14" rx="3" fill="#087d66"/>
+<text x="349" y="233" font-size="13" font-weight="400">75.09</text>
+<text x="774" y="225" font-size="18" font-weight="650">3.02×</text>
+<text x="27" y="268" font-size="13" font-weight="400">PHerc. 139</text>
+<text x="27" y="289" font-size="17" font-weight="600">W058T0</text>
+<rect x="180" y="255" width="139.74" height="14" rx="3" fill="#60738c"/>
+<text x="328" y="267" font-size="13" font-weight="400">64.99</text>
+<rect x="180" y="275" width="53.12" height="14" rx="3" fill="#087d66"/>
+<text x="241" y="287" font-size="13" font-weight="400">24.71</text>
+<text x="774" y="279" font-size="18" font-weight="650">2.63×</text>
+<text x="27" y="322" font-size="13" font-weight="400">PHerc. 211</text>
+<text x="27" y="343" font-size="17" font-weight="600">L0</text>
+<rect x="180" y="309" width="317.68" height="14" rx="3" fill="#60738c"/>
+<text x="506" y="321" font-size="13" font-weight="400">147.76</text>
+<rect x="180" y="329" width="123.25" height="14" rx="3" fill="#087d66"/>
+<text x="311" y="341" font-size="13" font-weight="400">57.32</text>
+<text x="774" y="333" font-size="18" font-weight="650">2.58×</text>
+<text x="27" y="376" font-size="13" font-weight="400">PHerc. 211</text>
+<text x="27" y="397" font-size="17" font-weight="600">L1</text>
+<rect x="180" y="363" width="311.46" height="14" rx="3" fill="#60738c"/>
+<text x="499" y="375" font-size="13" font-weight="400">144.86</text>
+<rect x="180" y="383" width="140.83" height="14" rx="3" fill="#087d66"/>
+<text x="329" y="395" font-size="13" font-weight="400">65.50</text>
+<text x="774" y="387" font-size="18" font-weight="650">2.21×</text>
+<text x="28" y="452" font-size="15" font-weight="400">One shared CPU host. W059T0 was restarted. All six pairs matched in the saved fields.</text>
+</g></svg>

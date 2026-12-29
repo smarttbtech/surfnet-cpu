@@ -1,0 +1,103 @@
+# Running the CPU adapter
+
+Use a dedicated Python process on x86-64 Linux. The adapter corrects an existing surface patch registered to a local CT volume. You supply your own SurfNet checkout. The generated checks run without a checkpoint or scan. A correction run also needs the base checkpoint and registered input files.
+
+## Set up the environment
+
+Run all commands from this repository's root. The tested toolchain uses Python 3.12, PyTorch 2.8.0+cpu and g++ with C++17 and OpenMP. Native modules build in a temporary directory on each run. Allow execution there or set `TMPDIR` to a suitable directory.
+
+Use a separate, unmodified [RectoLocalScrollSolvers source tree](https://github.com/nestorvfx/RectoLocalScrollSolvers/tree/54435f432b755469c4214105037507f667dd18f9) by Mihajlo Nestorović at commit `54435f432b755469c4214105037507f667dd18f9`. Set `UPSTREAM` to the directory containing `surfnet/`. The adapter checks the Python sources against [compatibility.py](compatibility.py). Preserve LF line endings. An installed package with a different revision can cause a source check to fail.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt
+export UPSTREAM=/path/to/RectoLocalScrollSolvers
+export PYTHONPATH="$UPSTREAM"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 MKL_NUM_THREADS=5
+python -B -m tests
+```
+
+Installation may require internet access. Tests and inference use local files only. Run without Python's `-O` flag. Use trusted inputs and a trusted build environment. The accelerated paths temporarily replace functions in the current process. Avoid concurrent calls within one interpreter.
+
+## Inspect a generated input
+
+```bash
+python -B -m tests.generate ../format-check
+```
+
+The command creates a new directory, checks its metadata and reads all nine generated chunks. It writes about 18 MiB of random noise, a 12 × 12 planar grid, 127 fixed anchors, 16 targets and one invalid cell. This is a file-format demonstration only. The noise at each resolution is independent and has no physical interpretation. See [the generator](tests/inputs.py) for the exact layout.
+
+The test suite checks the registered layout and rejection of missing blocks, bad masks, incorrect coarse registration and out-of-volume sampling. It compares both depth stacks, interpolation and chunk keys, 100 dense belief propagation cases, both 13-channel tensor layouts and 72 sparse cases with upstream calculations. These are single-thread component checks. They do not run the neural network or measure reconstruction quality.
+
+## Prepare a real case
+
+Create a directory with these four entries. Use only inputs you have permission to process.
+
+| Entry | Requirements |
+| --- | --- |
+| `draft.tifxyz/` | Matching 2D floating-point `x.tif`, `y.tif`, `z.tif` arrays. Each dimension must be 2–256 cells. Positions are positive XYZ coordinates in level-0 voxels. Encode invalid cells as the full triple `(-1, -1, -1)`. If present, `meta.json` must agree with these units and pitch. |
+| `known.png` | Fixed anchors. Each coordinate must be exactly representable in float32. |
+| `solve.png` | Cells to correct. Both masks must match the grid, be monochrome with values 0, 1 or 255, contain at least one active cell, have no overlap and together cover all valid cells. Nonzero means active. |
+| `volume.zarr/` | Local OME-Zarr v2, ZYX uint8, C order, 128³ chunks, zero fill, no filters. Store every required block, including all-zero blocks. For compressed blocks, install `numcodecs` with the appropriate codec. |
+
+The mesh must already have the SurfNet grid spacing. The runner checks each measured step against the nominal 47.46 µm using `abs(47.46 / step_um - 1) <= 0.05`. Every target must touch a complete grid quadrilateral and lie within 40 grid steps of a fixed anchor.
+
+Orient the draft before inference. SurfNet uses the row tangent crossed with the column tangent, pointing toward the scroll axis on the recto side. This runner supplies no axis. Transposing the grid reverses the normal. The input check rejects undefined target normals but cannot tell which side is recto.
+
+Declare one multiscale image in `volume.zarr/.zattrs` with three spatial axes named `z`, `y`, `x` in micrometres. The first two datasets must have the following effective transforms, with scale before translation.
+
+| Directory | Spacing on each axis | Voxel-centre offset on each axis | Array shape |
+| --- | ---: | ---: | --- |
+| `0/` | 9.362 µm | 0 µm | Full resolution |
+| `1/` | 18.724 µm | 4.681 µm | Half of each dimension, rounded up |
+
+Leave room for full depth profiles, including all eight interpolation corners at both levels. Cropping requires consistent coordinates, origins and alignment between levels. The runner performs no registration. It checks declared geometry and detects missing blocks on access. It cannot detect physical gaps encoded as ordinary voxel values. Each sampling request must fit its cache of 64 fine or 42 coarse chunks. The reader rejects oversized requests before loading any chunks for that request. Memory for the model and intermediate tensors is additional.
+
+## Check and correct a registered patch
+
+Obtain the original [SurfNet base checkpoint](https://huggingface.co/nestorvfx/surfnet/tree/main) separately under its applicable terms. The required `surfnet_base.pt` SHA-256 is `eb46929fd0c478637d169e9eaa4ecd5f6e4926e44756787fb07b94dd5900ddb0`.
+
+```bash
+CASE=/path/to/registered-case
+WEIGHTS=/path/to/surfnet_base.pt
+python -B correct.py --data "$CASE" --weights "$WEIGHTS" --check-only
+python -B correct.py --data "$CASE" --weights "$WEIGHTS" --threads 5 \
+  --mode compact --out ../result-compact
+```
+
+The preflight verifies the source revision, weight digest, registration, draft and masks. It skips model loading and CT block reads. Use a fresh output directory outside the input directory for each inference run. The same command accepts any of these modes.
+
+| Mode | CPU implementation |
+| --- | --- |
+| `reference` | Upstream PyTorch solver and sampler with the same local, exact-stencil volume reader as the other modes. |
+| `fast` (default) | Native CT interpolation, chunk planning and dense belief propagation for supported inputs. |
+| `compact` | Adds the V26 depth-stack and channels-last input packing path to `fast`. |
+| `sparse` | Uses the V31 sparse message kernel with the V26 compact path. Opt in explicitly. |
+
+All modes use FP32, one view and the upstream FAST settings with targeted re-solving and draft retention. The default seed is 21 with four starts and up to eight further starts for targeted re-solving. The adapter accepts 1–16 PyTorch threads. The native message kernels use at most nine. Keep CPU, software, compiler and thread count fixed for exact comparisons. Unsupported tensor cases can fall back to upstream operations. A different machine or numerical library can change results.
+
+## Verify the output
+
+Keep individual run outputs private. They contain CT block addresses, surface grids and metadata copied from your input.
+
+- `surface.tifxyz/` contains the corrected float32 grid. The writer reads it back and verifies the valid mask and fixed anchors.
+- `maps.npz` contains `raw_xyz`, `move`, `spread`, `known` and `solve`. Read it with `numpy.load(path, allow_pickle=False)`.
+- `report.json` records input and output fingerprints, sampled block digests, counts, versions and timing. The `seconds` field times the solver call, excluding startup, compilation and export. The `packed` and `fallback` fields count packing decisions. In sparse mode `last_sparse_bytes` reports vector capacity for the last native message call. Total process memory includes other allocations.
+
+Run a second mode against the same case and compare the completed outputs. The comparison checks the reported hashes, thread and decision counts, all five arrays, all three decoded coordinate TIFFs and the metadata.
+
+```bash
+python -B correct.py --data "$CASE" --weights "$WEIGHTS" --threads 5 \
+  --mode reference --out ../result-reference
+python -B compare.py ../result-reference ../result-compact
+```
+
+Agreement checks numerical consistency. It cannot establish the true sheet position or support a claim about ink or readable text.
+
+## Implementation and credit
+
+The C++ kernels in `cpu25/kern.cpp`, `cpu25/sample.cpp`, `pack13.cpp` and `sparse.cpp` retain the measured sources and floating-point compiler flags. The release isolates the local volume reader, checks source compatibility, accepts explicit external paths and exposes sparse dispatch as a mode. It omits bundled examples, weight files, reference outputs and automatic downloads. The V25 message kernel mentioned in the sparse source is included as `cpu25/kern.cpp`.
+
+The CPU adaptations follow SurfNet's interpolation, input construction and belief propagation. The upstream MIT notice is preserved in [LICENSE.upstream](LICENSE.upstream). The [project license](LICENSE) covers this project's contributions. Obtain datasets and weights separately under their own terms.
