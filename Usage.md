@@ -133,7 +133,7 @@ The file lists up to ten cells per metric by default. Choose a positive count wi
 
 - `row` and `column` give the zero-based top-left corner of the 2 × 2 cell in the input grid. Use the input grid to map them to CT voxel coordinates. Check that cell and its neighbors against the original CT.
 - `rank` starts at 1 for each metric. Both measurements use the same per-cell maxima as the JSON summary. Different triangles may give the two maxima.
-- `draft_degenerate` and `result_degenerate` are 1 when any triangle in the cell meets the corresponding degeneracy criterion. An empty angle means no normal pair could be compared. Such cells only qualify for the area list.
+- `draft_degenerate` and `result_degenerate` are 1 when any triangle in the cell meets the corresponding degeneracy criterion. An empty angle means no normal pair could be compared. Such cells qualify for the area list and the optional relative edge list described below.
 
 ### Spread inspections across the grid
 
@@ -142,6 +142,19 @@ A group of neighboring cells can occupy most of the list. To inspect more locati
 The option requires `--cell-csv` and a positive integer. Its default of 1 keeps the original ordering. The distance in grid steps is the larger of the absolute row and column differences between two top-left corners. It is measured across gaps too. It does not estimate distance in the CT volume.
 
 The command visits each list in descending order and keeps the first cell. It skips any later cell closer than the requested distance to a retained cell in that list. A distance exactly equal to the minimum is allowed. Selection stops at `--top` or when no candidates remain. This greedy selection can return fewer cells and can omit large changes near stronger ones. Area and rotation are ranked independently. The same cell can still appear in both lists. The aggregate JSON always measures the entire eligible grid.
+
+### Detect relative edge and diagonal changes
+
+Add `--relative-edges` to include a unitless relative length measurement for every complete cell touching at least one target. It compares all four sides and both diagonals. For each pair, the score is the absolute length difference divided by the greater of the original and corrected lengths. When both lengths are zero the score is zero. When just one is zero the score is one. The maximum over the six pairs is used. A value of 0.25 means a length difference of one quarter of the longer length. This symmetric measure cannot distinguish stretching from shortening on its own.
+
+```bash
+python -B geometry.py --data "$CASE" --run ../result-compact --relative-edges
+python -B geometry.py --data "$CASE" --run ../result-compact --cell-csv ../review-relative.csv --relative-edges --min-cell-distance 2
+```
+
+With this flag the JSON adds `target_cells.max_relative_edge_change` with the count, median, 95th percentile and maximum of the per-cell scores. The CSV adds a column of the same name and a third independent list with metric `relative_edge`. The top count, spacing and tie rules apply to that list too. A degenerate cell can still have relative edge changes even when its normal cannot be checked. Without the flag, the existing JSON and CSV formats stay unchanged.
+
+Relative length checks can detect a planar shear that preserves triangle areas and normals, or emphasize large fractional changes in small cells. They also flag expansions and contractions, including small edges near collapse. Treat them as review priorities. They do not measure error against an independent papyrus surface and are not a test of correct layer assignment.
 
 ## Implementation and credit
 

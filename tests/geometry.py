@@ -293,6 +293,61 @@ class Geometry(unittest.TestCase):
         self.assertEqual(self.cli("--cell-csv", path).returncode, 0)
         self.assertEqual(len(path.read_text().splitlines()), 1)
 
+    def test_relative_edges_planar_shear(self):
+        # A shear leaves all triangle areas and normal directions unchanged.
+        p = self.p[:, :2].copy()
+        q = p.copy()
+        q[1, :, 0] += 5
+        use = np.ones((2, 2), bool)
+        out = geometry.cell_stats(p, q, use, use, relative_edges=True)
+        self.assertEqual(out["max_abs_triangle_area_change_um2"]["maximum"], 0.)
+        self.assertEqual(out["max_normal_turn_deg"]["maximum"], 0.)
+        self.assertAlmostEqual(out["max_relative_edge_change"]["maximum"], 1 - (2/5)**0.5)
+        for a,b in ((q, p), (p*9.362, q*9.362), (p+100, q+100)):
+            check = geometry.cell_stats(a, b, use, use, relative_edges=True)
+            self.assertAlmostEqual(check["max_relative_edge_change"]["maximum"], 1 - (2/5)**0.5)
+
+    def test_relative_edges_invariants_and_degeneracy(self):
+        p = self.p[:, :2]
+        use = np.ones((2, 2), bool)
+        for q, expected in ((p+100, 0.), (p*3, 2./3.), (np.ones_like(p), 1.)):
+            out = geometry.cell_stats(p, q, use, use, relative_edges=True)
+            self.assertAlmostEqual(out["max_relative_edge_change"]["median"], expected)
+        out = geometry.cell_stats(np.ones_like(p), np.ones_like(p)*2, use, use,
+                                  relative_edges=True)
+        self.assertEqual(out["max_relative_edge_change"]["maximum"], 0.)
+        use[1, 0] = False
+        out = geometry.cell_stats(p, p, use, use, relative_edges=True)
+        self.assertEqual(out["max_relative_edge_change"],
+                         dict(count=0, median=None, p95=None, maximum=None))
+
+    def test_relative_edge_cli_compatibility(self):
+        self.save()
+        oldpath = self.root / "old.csv"
+        newpath = self.root / "new.csv"
+        old = self.cli("--cell-csv", oldpath, "--min-cell-distance", "2")
+        new = self.cli("--cell-csv", newpath, "--min-cell-distance", "2", "--relative-edges")
+        self.assertEqual(old.returncode, 0)
+        self.assertEqual(new.returncode, 0)
+        summary = json.loads(new.stdout)
+        relative = summary["target_cells"].pop("max_relative_edge_change")
+        self.assertEqual(summary, json.loads(old.stdout))
+        self.assertEqual(relative["count"], 2)
+        self.assertAlmostEqual(relative["maximum"], 3/8)
+        self.assertEqual(newpath.stat().st_mode & 0o077, 0)
+        oldrows = list(csv.DictReader(oldpath.read_text().splitlines()))
+        newrows = list(csv.DictReader(newpath.read_text().splitlines()))
+        self.assertEqual(len(newrows), len(oldrows) + 1)
+        self.assertEqual(newrows[-1]["metric"], "relative_edge")
+        self.assertAlmostEqual(float(newrows[-1]["max_relative_edge_change"]), 3/8)
+        for row in newrows[:len(oldrows)]:
+            row.pop("max_relative_edge_change")
+        self.assertEqual(oldrows, newrows[:len(oldrows)])
+        keep = newpath.read_bytes()
+        self.assertNotEqual(self.cli("--cell-csv", newpath, "--relative-edges").returncode, 0)
+        self.assertEqual(newpath.read_bytes(), keep)
+        self.assertEqual(json.loads(self.cli("--relative-edges").stdout), json.loads(new.stdout))
+
     def test_rehashed_moved_anchor(self):
         self.q[0, 0, 0] += 1
         self.save()

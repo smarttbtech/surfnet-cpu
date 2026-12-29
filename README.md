@@ -47,7 +47,7 @@ python -B compare.py ../reference ../fast
 
 Each output directory must be new. For equivalent runs the comparison reports a match for the maps, decoded coordinate images, metadata and sampled CT blocks. If a required block is missing, the CLI stops. Inspect the result against the original CT before using it downstream.
 
-To see how far one run moved the draft, use `python -B geometry.py --data "$CASE" --run ../fast`. This [local check](Usage.md#measure-changes-from-the-draft) verifies the anchors and reports target displacement, edge length changes, triangle area changes and normal rotations. It cannot measure accuracy without a reference surface. For local inspection, add `--cell-csv ../review.csv --top 10` to locate the largest changes. Use `--min-cell-distance 2` with that file to avoid shared grid points within each list. Keep the file private.
+To see how far one run moved the draft, use `python -B geometry.py --data "$CASE" --run ../fast`. This [local check](Usage.md#measure-changes-from-the-draft) verifies the anchors and reports target displacement, edge length changes, triangle area changes and normal rotations. It cannot measure accuracy without a reference surface. For local inspection, add `--cell-csv ../review.csv --top 10` to locate the largest changes. Use `--min-cell-distance 2` with that file to avoid shared grid points within each list. Add `--relative-edges` for a scale-independent check of all six edge and diagonal lengths of each complete cell. It can reveal a planar shear even when area and normal rotation are unchanged. Keep the file private.
 
 ## Where the time went
 

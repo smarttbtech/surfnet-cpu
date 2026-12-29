@@ -36,11 +36,14 @@ def stats(values, scale=VOXEL_UM):
                 maximum=float(scaled.max()))
 
 
-def review_rows(use, area_um2, turn, bad_before, bad_after, top, min_cell_distance=1):
-    """Two rankings. Nonzero visits cells in row-major order, including for ties."""
+def review_rows(use, area_um2, turn, bad_before, bad_after, top, min_cell_distance=1, relative=None):
+    """Independent rankings. Nonzero visits cells in row-major order, including for ties."""
     rows, cols = np.nonzero(use)
     radius = min_cell_distance - 1
-    for name, values in (("area", area_um2), ("turn", turn)):
+    metrics = [("area", area_um2), ("turn", turn)]
+    if relative is not None:
+        metrics.append(("relative_edge", relative))
+    for name, values in metrics:
         candidates = np.flatnonzero(values >= 0)
         order = np.argsort(-values[candidates], kind="stable")
         blocked = np.zeros(use.shape, dtype=bool)
@@ -53,25 +56,42 @@ def review_rows(use, area_um2, turn, bad_before, bad_after, top, min_cell_distan
             if radius:
                 blocked[max(0, r-radius):r+radius+1, max(0, c-radius):c+radius+1] = True
             rank += 1
-            yield (name, rank, r, c, float(area_um2[i]),
+            row = (name, rank, r, c, float(area_um2[i]),
                    float(turn[i]) if turn[i] >= 0 else None, int(bad_before[i]), int(bad_after[i]))
+            yield row if relative is None else row + (float(relative[i]),)
             if rank >= top:
                 break
 
 
-def write_review(path, rows):
+def write_review(path, rows, *, relative_edges=False):
     """Link the completed private file into place only if the name is unused."""
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
                                      dir=path.parent, delete_on_close=False) as f:
         writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(("metric", "rank", "row", "column", "max_abs_triangle_area_change_um2",
-                         "max_normal_turn_deg", "draft_degenerate", "result_degenerate"))
+        header = ("metric", "rank", "row", "column", "max_abs_triangle_area_change_um2",
+                  "max_normal_turn_deg", "draft_degenerate", "result_degenerate")
+        writer.writerow(header + ("max_relative_edge_change",) if relative_edges else header)
         writer.writerows(rows)
         f.close()
         os.link(f.name, path)
 
 
-def cell_stats(draft, corrected, valid, solve, *, review=None, top=10, min_cell_distance=1):
+def relative_edge_changes(before, after):
+    """Worst symmetric relative length change over the six pairs of four corners."""
+    worst = np.zeros(len(before[0]))
+    for i in range(4):
+        for j in range(i+1, 4):
+            a = np.linalg.norm(before[i] - before[j], axis=1)
+            b = np.linalg.norm(after[i] - after[j], axis=1)
+            denominator = np.maximum(a, b)
+            delta = np.divide(np.abs(b-a), denominator, out=np.zeros_like(a), where=denominator > 0)
+            worst = np.maximum(worst, delta)
+    check(np.isfinite(worst).all(), "Invalid edge measurement")
+    return worst
+
+
+def cell_stats(draft, corrected, valid, solve, *, review=None, top=10, min_cell_distance=1,
+               relative_edges=False):
     """Measure worst triangle changes per complete cell, considering both diagonals."""
     def corners(a):
         return a[:-1, :-1], a[:-1, 1:], a[1:, 1:], a[1:, :-1]
@@ -110,17 +130,24 @@ def cell_stats(draft, corrected, valid, solve, *, review=None, top=10, min_cell_
         angle = np.arctan2(np.linalg.norm(np.cross(x, y), axis=1), (x*y).sum(axis=1))
         turn[ok] = np.maximum(turn[ok], np.degrees(angle))
 
+    relative = None
+    if relative_edges:
+        relative = relative_edge_changes([a[use] for a in corners(draft)],
+                                         [a[use] for a in corners(corrected)])
     if review is not None:
         review.extend(review_rows(use, area_change * VOXEL_UM**2, turn, bad_before, bad_after,
-                                  top, min_cell_distance))
-    return dict(count=n, draft_degenerate_cells=int(bad_before.sum()),
+                                  top, min_cell_distance, relative))
+    summary = dict(count=n, draft_degenerate_cells=int(bad_before.sum()),
                 result_degenerate_cells=int(bad_after.sum()),
                 normal_pairs_tested=tested, turn_over_90_cells=int((turn > 90).sum()),
                 max_abs_triangle_area_change_um2=stats(area_change, VOXEL_UM**2),
                 max_normal_turn_deg=stats(turn[turn >= 0], 1.0))
+    if relative is not None:
+        summary["max_relative_edge_change"] = stats(relative, 1.0)
+    return summary
 
 
-def measure(data, run, *, review=None, top=10, min_cell_distance=1):
+def measure(data, run, *, review=None, top=10, min_cell_distance=1, relative_edges=False):
     report = json.loads((run / "report.json").read_text(encoding="utf-8"))
     known, solve, xyz = verify_saved(run, report)
     check(2 <= min(known.shape) and max(known.shape) <= 256, "Unexpected grid size")
@@ -159,7 +186,7 @@ def measure(data, run, *, review=None, top=10, min_cell_distance=1):
     return dict(measure="geometry change only", voxel_um=VOXEL_UM,
                 anchors_unchanged=int(known.sum()),
                 target_cells=cell_stats(draft, corrected, valid, solve, review=review, top=top,
-                                        min_cell_distance=min_cell_distance),
+                                        min_cell_distance=min_cell_distance, relative_edges=relative_edges),
                 target_displacement_um=stats(shift),
                 anchor_target_abs_length_change_um=stats(np.concatenate(boundary)),
                 target_target_abs_length_change_um=stats(np.concatenate(internal)))
@@ -173,6 +200,8 @@ def main():
     parser.add_argument("--top", type=int, help="Cells per metric for --cell-csv (default 10)")
     parser.add_argument("--min-cell-distance", type=int,
                         help="Minimum Chebyshev distance in grid steps per CSV list (default 1)")
+    parser.add_argument("--relative-edges", action="store_true",
+                        help="Include maximum relative edge change per cell, plus a third CSV ranking")
     args = parser.parse_args()
     if args.min_cell_distance is not None and (args.cell_csv is None or args.min_cell_distance < 1):
         parser.error("--min-cell-distance needs --cell-csv and a positive integer")
@@ -181,12 +210,12 @@ def main():
     rows = [] if args.cell_csv is not None else None
     try:
         summary = measure(args.data, args.run, review=rows, top=args.top or 10,
-                          min_cell_distance=args.min_cell_distance or 1)
+                          min_cell_distance=args.min_cell_distance or 1, relative_edges=args.relative_edges)
     except Exception:
         sys.exit("Geometry check failed. Verify the draft, masks, report, maps and exported TIFFs.")
     if rows is not None:
         try:
-            write_review(args.cell_csv, rows)
+            write_review(args.cell_csv, rows, relative_edges=args.relative_edges)
         except OSError:
             sys.exit("Cannot create private cell CSV. Use a new path on a writable local filesystem.")
     print(json.dumps(summary, indent=2, allow_nan=False))
