@@ -37,7 +37,9 @@ Run this command from the repository root with Python 3.12. It uses only the sta
 python3 -B benchmarks/validate_pair.py --self-test
 ```
 
-The [independent checker](validate_pair.py) validates the four recorded observations, recomputes all aggregates and rejects six deliberately inconsistent copies in memory. It checks the arithmetic in this published example. To measure your own data or check actual arrays and surfaces, use the [paired runner](../Paired.md) instead.
+The [independent checker](validate_pair.py) validates the four recorded observations in each case, recomputes all aggregates and rejects seven deliberately inconsistent copies per case in memory. It checks the arithmetic of the published examples. To measure your own data or check actual arrays and surfaces, use the [paired runner](../Paired.md) instead.
+
+### PHerc. 139 · W057 T0
 
 The [paired runner](../Paired.md) measured two pairs on W057 T0 using the released CLI. The [machine-readable summary](w057-sparse.json) preserves the order and full precision. The modes ran sequentially, with one fresh process per correction. Both compared equal within each pair. The two reference runs also matched across pairs. All four runs used the same 37 CT blocks.
 
@@ -56,4 +58,23 @@ To repeat this protocol on a registered case, set up the [required inputs](../Us
 ```bash
 taskset -c 3,4,6,7,8 python -B paired.py --data "$CASE" --weights "$WEIGHTS" \
   --baseline reference --candidate sparse --pairs 2 --threads 5 --out ../pair-reference-sparse
+```
+
+### PHerc. 211 · small extension
+
+The [second series](211-small.json) uses another registered patch on PHerc. 211. It extends a 20 × 20 group of 400 anchors by 400 targets. All four runs used eight CT blocks. Each performed a targeted second solve on 232 cells and retained the draft at ten locations. The exported fields matched across modes. We compared the direct CLI outputs before any experimental postprocessing.
+
+| Pair and order | Reference wall time | Sparse wall time | Reference / sparse |
+|---|---:|---:|---:|
+| 1 · sparse first | 49.484 s | 28.978 s | 1.708× |
+| 2 · reference first | 46.704 s | 25.679 s | 1.819× |
+| Total | 96.188 s | 54.657 s | 1.760× |
+
+The solver intervals totalled 90.218 and 44.351 seconds, a ratio of 2.034×. The median peak worker RSS fell from 1,459,884 to 1,288,510 KiB. We used the same shared host and software stack as W057 T0, with four logical CPUs. There was no cache flush or dedicated host. Other work could overlap a run.
+
+The two series differ in patch size, number of threads, starting mode and targeted re-solving. Report each ratio separately. Each series has two repeated measurements per mode on one input. These runs check implementation agreement and runtime. They do not measure distance from a correct surface.
+
+```bash
+MALLOC_ARENA_MAX=2 taskset -c 3-6 python -B paired.py --data "$CASE" --weights "$WEIGHTS" \
+  --baseline reference --candidate sparse --pairs 2 --threads 4 --first candidate --out ../pair-small
 ```

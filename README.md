@@ -6,6 +6,15 @@ Correct a proposed papyrus surface on a Linux CPU and export the result as a `ti
 
 [Installation and input format](Usage.md) · [Paired benchmark](Paired.md) · [Measured data](benchmarks/) · [Comparison script](compare.py) · [MIT license](LICENSE)
 
+## Verify the numbers first
+
+From this repository’s root, recompute the published summaries with Python 3.12. These two commands need only the standard library. The second runs seven negative checks per case.
+
+```bash
+python3 -B benchmarks/report.py
+python3 -B benchmarks/validate_pair.py --self-test
+```
+
 ## Try it without a scan
 
 Use Linux x86-64, Python 3.12 and g++ with OpenMP. From this repository's root, place the pinned upstream sources in a new sibling directory. The tests generate their own inputs and need no model weights.
@@ -19,11 +28,9 @@ python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/
 python -m pip install -r requirements.txt
 export PYTHONPATH="$(cd ../surfnet-upstream && pwd)"
 python -B -m tests
-python -B benchmarks/report.py
-python -B benchmarks/validate_pair.py --self-test
 ```
 
-The first command after setup compares the native operators with their PyTorch counterparts. The second recomputes the published timing and memory summaries from the CSV files using the standard library. To inspect the input layout, run `python -B -m tests.generate ../format-check`. This creates a small artificial grid and noise volume solely for checking the file format.
+The generated tests compare the native operators with their PyTorch counterparts. They also exercise the paired runner using a small stand-in for the command. To inspect the input layout, run `python -B -m tests.generate ../format-check`. This creates a small artificial grid and noise volume solely for checking the file format.
 
 ## Run on your own patch
 
@@ -61,9 +68,16 @@ On W057 T0 we also [timed complete commands](benchmarks/process.csv) from proces
 
 Optional `--mode sparse` also limits message storage to active cells and encodes runs of equal rounded interpolation weights. In two recorded calls it reduced the large working arrays by 46.82% and 38.24% against the accelerated dense implementation. Median peak worker memory fell from 404.28 to 338.31 MiB and from 259.25 to 245.89 MiB. These are isolated solver calls. Full inference also needs model, volume and tensor storage.
 
-With the [paired runner](Paired.md), the released CLI completed two reference runs in 136.58 seconds and two sparse runs in 51.53 seconds on W057 T0 (2.65×). The runner reversed the order for the second pair and verified both pairs against the same outputs. [Run-by-run data](benchmarks/w057-sparse.json) cover one patch on a shared CPU.
+## From process start through export
 
-The [standalone checker](benchmarks/validate_pair.py) redoes the arithmetic for both pairs using only Python’s standard library. Run it before installing PyTorch or obtaining a CT volume.
+We also timed the released CLI with the [paired runner](Paired.md) on two patches. Each row totals two fresh processes per mode, reversing their order in the second pair. This includes compilation, model loading, correction, export and shutdown. The runner compared the five saved arrays, three decoded coordinate TIFFs and metadata within and across pairs.
+
+| Case | Targets | Threads | Reference | Sparse | Wall ratio | Median peak worker RSS change |
+|---|---:|---:|---:|---:|---:|---:|
+| [PHerc. 139 · W057 T0](benchmarks/w057-sparse.json) | 1,600 | 5 | 136.58 s | 51.53 s | 2.65× | −12.87% |
+| [PHerc. 211 · small extension](benchmarks/211-small.json) | 400 | 4 | 96.19 s | 54.66 s | 1.76× | −11.74% |
+
+The first case reuses a location from the six-patch study. The small extension is an additional location with 232 targeted re-solves. Different grid sizes, thread counts and solver paths make the ratios specific to each row. Both tests compare the full reference and sparse modes, including the CT and packing changes. Worker RSS excludes compiler processes. The [standalone checker](benchmarks/validate_pair.py) recomputes both comparisons.
 
 See the [measurement notes](benchmarks/README.md) for definitions and caveats. The releases retain the C++ kernels measured in these comparisons. Bitwise agreement on these inputs does not establish accuracy on new surfaces, general speedups, or readable text.
 
